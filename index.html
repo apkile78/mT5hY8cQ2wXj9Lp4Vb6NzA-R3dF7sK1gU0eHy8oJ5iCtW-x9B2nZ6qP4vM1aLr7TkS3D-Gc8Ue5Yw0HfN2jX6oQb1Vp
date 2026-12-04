@@ -48,9 +48,8 @@ drop.onclick = () => input.click();
 input.onchange = () => setFile(input.files[0]);
 ['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over')}));
 ['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over')}));
-drop.addEventListener('drop',ev=>setFile(ev.dataTransfer.files[0]));
+drop.addEventListener('drop',ev=>{ev.preventDefault();setFile(ev.dataTransfer.files[0])});
 
-// Path helpers
 function resolve(base, rel){
   const parts = base.split('/'); parts.pop();
   for(const seg of rel.split('/')){
@@ -61,7 +60,8 @@ function resolve(base, rel){
 const isExternal = u => /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(u);
 function lookup(map, base, url){
   if(!url || isExternal(url)) return null;
-  const clean = decodeURIComponent(url.split('#')[0].split('?')[0]);
+  let clean = url.split('#')[0].split('?')[0];
+  try { clean = decodeURIComponent(clean); } catch(e){}
   return map[resolve(base, clean)] || null;
 }
 function rewriteCss(css, base, map){
@@ -108,18 +108,39 @@ async function buildFromZip(file){
   return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
 }
 
+function neutralize(html){
+  const doc = new DOMParser().parseFromString(html,'text/html');
+  doc.querySelectorAll('title, link[rel~="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+     .forEach(el=>el.remove());
+  const t = doc.createElement('title');
+  t.textContent = 'New Tab';
+  (doc.head || doc.documentElement).prepend(t);
+  return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+}
+
 btn.onclick = async () => {
   if(!current) return;
-  // Open synchronously to avoid popup blockers
   const w = window.open('about:blank','_blank');
   if(!w){ statusEl.textContent='Popup blocked. Allow popups for this site.'; return; }
   try{
     statusEl.textContent = 'Processing...';
-    const html = /\.zip$/i.test(current.name) ? await buildFromZip(current) : await current.text();
+    const raw = /\.zip$/i.test(current.name) ? await buildFromZip(current) : await current.text();
+    const html = neutralize(raw);
     w.document.open(); w.document.write(html); w.document.close();
+
+    w.document.title = 'New Tab';
+    try {
+      Object.defineProperty(w.document, 'title', {
+        get: () => 'New Tab',
+        set: () => {},
+        configurable: false
+      });
+    } catch (e) {}
+
     statusEl.textContent = 'Launched ' + current.name;
   }catch(err){
-    w.close(); statusEl.textContent = 'Error: ' + err.message;
+    try{ w.close(); }catch(e){}
+    statusEl.textContent = 'Error: ' + err.message;
   }
 };
 </script>
